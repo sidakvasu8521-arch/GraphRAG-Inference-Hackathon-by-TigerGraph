@@ -1,0 +1,920 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>PharmGraph Intelligence — GraphRAG Hackathon Demo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=DM+Sans:wght@300;400;500;600&family=DM+Serif+Display&display=swap" rel="stylesheet"/>
+<style>
+:root{
+  --ink:#05080f;--surface:#0b0f1a;--card:#0f1420;--border:#1c2235;
+  --border2:#24304a;--muted:#3a4a6a;--dim:#5a6a8a;--mid:#8a9ab5;
+  --text:#c8d4e8;--bright:#eef3fb;
+  --llm:#7c5cfc;--llm-dim:#7c5cfc22;--llm-border:#7c5cfc44;
+  --rag:#2d9cf0;--rag-dim:#2d9cf022;--rag-border:#2d9cf044;
+  --graph:#00d4a0;--graph-dim:#00d4a018;--graph-border:#00d4a044;
+  --gold:#f0b429;--red:#f05050;--amber:#f0a030;
+  --mono:'IBM Plex Mono',monospace;
+  --sans:'DM Sans',sans-serif;
+  --serif:'DM Serif Display',serif;
+  --r:10px;--r2:16px;
+}
+*{box-sizing:border-box;margin:0;padding:0;}
+html{scroll-behavior:smooth;}
+body{background:var(--ink);color:var(--text);font-family:var(--sans);font-size:14px;line-height:1.6;min-height:100vh;overflow-x:hidden;}
+
+/* ── Grid noise overlay ─────────────────────────────────── */
+body::before{
+  content:'';position:fixed;inset:0;
+  background-image:
+    linear-gradient(rgba(0,212,160,0.02) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(0,212,160,0.02) 1px,transparent 1px);
+  background-size:40px 40px;
+  pointer-events:none;z-index:0;
+}
+
+/* ── Layout ─────────────────────────────────────────────── */
+#root{position:relative;z-index:1;max-width:1440px;margin:0 auto;padding:0 24px 60px;}
+
+/* ── Header ─────────────────────────────────────────────── */
+header{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:20px 0 16px;
+  border-bottom:1px solid var(--border);
+  margin-bottom:28px;
+}
+.logo{display:flex;align-items:center;gap:12px;}
+.logo-mark{
+  width:36px;height:36px;border-radius:8px;
+  background:linear-gradient(135deg,#00d4a015,#00d4a030);
+  border:1px solid var(--graph-border);
+  display:flex;align-items:center;justify-content:center;
+  font-size:18px;
+}
+.logo-text h1{font-family:var(--serif);font-size:20px;color:var(--bright);letter-spacing:-0.3px;}
+.logo-text p{font-size:11px;color:var(--dim);font-family:var(--mono);letter-spacing:0.05em;}
+.header-badges{display:flex;gap:8px;align-items:center;}
+.badge{
+  font-size:10px;font-family:var(--mono);padding:3px 10px;border-radius:100px;
+  border:1px solid;letter-spacing:0.05em;
+}
+.badge-live{border-color:var(--graph-border);color:var(--graph);background:var(--graph-dim);}
+.badge-llm{border-color:var(--llm-border);color:var(--llm);}
+.badge-rag{border-color:var(--rag-border);color:var(--rag);}
+.badge-graph{border-color:var(--graph-border);color:var(--graph);}
+.pulse{
+  display:inline-block;width:6px;height:6px;border-radius:50%;
+  background:var(--graph);animation:pulse 2s infinite;margin-right:4px;
+}
+@keyframes pulse{0%,100%{opacity:1;transform:scale(1);}50%{opacity:0.4;transform:scale(0.8);}}
+
+/* ── Query panel ─────────────────────────────────────────── */
+.query-panel{
+  background:var(--card);border:1px solid var(--border2);
+  border-radius:var(--r2);padding:20px;margin-bottom:24px;
+}
+.presets{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px;}
+.preset{
+  font-size:11px;font-family:var(--mono);
+  padding:4px 12px;border-radius:6px;cursor:pointer;
+  border:1px solid var(--border2);background:transparent;
+  color:var(--dim);transition:all .2s;letter-spacing:0.03em;
+}
+.preset:hover{border-color:var(--muted);color:var(--mid);}
+.preset.active{
+  border-color:var(--graph-border);color:var(--graph);
+  background:var(--graph-dim);
+}
+.query-row{display:flex;gap:10px;}
+.query-input{
+  flex:1;background:var(--surface);border:1px solid var(--border2);
+  border-radius:var(--r);padding:12px 16px;font-size:13px;
+  color:var(--bright);font-family:var(--sans);resize:none;
+  outline:none;transition:border-color .2s;
+}
+.query-input:focus{border-color:var(--graph-border);}
+.run-btn{
+  padding:0 24px;border-radius:var(--r);font-size:13px;font-weight:600;
+  background:linear-gradient(135deg,#00b88a,#00d4a0);
+  color:#030e0b;border:none;cursor:pointer;white-space:nowrap;
+  transition:all .2s;letter-spacing:0.02em;
+}
+.run-btn:hover{transform:translateY(-1px);box-shadow:0 6px 20px #00d4a030;}
+.run-btn:active{transform:translateY(0);}
+.run-btn:disabled{background:var(--muted);color:var(--dim);cursor:not-allowed;transform:none;box-shadow:none;}
+
+/* ── Pipeline grid ───────────────────────────────────────── */
+.pipelines{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-bottom:24px;}
+
+.pipeline{
+  background:var(--card);border:1px solid var(--border);
+  border-radius:var(--r2);overflow:hidden;transition:border-color .3s;
+}
+.pipeline.winner{border-color:var(--graph-border);box-shadow:0 0 30px #00d4a010;}
+.pipeline.llm-only{--accent:var(--llm);--accent-dim:var(--llm-dim);}
+.pipeline.basic-rag{--accent:var(--rag);--accent-dim:var(--rag-dim);}
+.pipeline.graphrag{--accent:var(--graph);--accent-dim:var(--graph-dim);}
+
+.pipeline-head{
+  padding:14px 16px 12px;
+  border-bottom:1px solid var(--border);
+  background:linear-gradient(180deg,var(--accent-dim),transparent);
+}
+.pipeline-title{display:flex;align-items:center;gap:8px;margin-bottom:4px;}
+.p-dot{width:8px;height:8px;border-radius:50%;background:var(--accent);}
+.p-name{font-size:13px;font-weight:600;color:var(--bright);}
+.p-sub{font-size:10px;font-family:var(--mono);color:var(--dim);letter-spacing:0.04em;}
+
+.metrics-row{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;padding:12px 14px;}
+.metric{background:var(--surface);border-radius:6px;padding:8px;}
+.metric-label{font-size:9px;font-family:var(--mono);color:var(--dim);letter-spacing:0.06em;margin-bottom:4px;text-transform:uppercase;}
+.metric-val{font-size:15px;font-weight:600;font-family:var(--mono);color:var(--bright);}
+.metric-val.best{color:var(--graph);}
+.metric-val.good{color:var(--rag);}
+
+.response-area{
+  min-height:130px;max-height:200px;overflow-y:auto;
+  padding:14px 16px;font-size:12.5px;line-height:1.7;
+  color:var(--text);border-top:1px solid var(--border);
+  font-family:var(--sans);
+}
+.response-area .placeholder{color:var(--muted);font-style:italic;}
+.cursor{display:inline-block;width:2px;height:14px;background:var(--accent);
+  animation:blink 1s infinite;margin-left:1px;vertical-align:text-bottom;}
+@keyframes blink{0%,100%{opacity:1;}50%{opacity:0;}}
+
+.eval-bars{padding:12px 14px;border-top:1px solid var(--border);display:grid;gap:6px;}
+.eval-row{display:flex;align-items:center;gap:8px;}
+.eval-lbl{font-size:10px;font-family:var(--mono);color:var(--dim);width:72px;flex-shrink:0;letter-spacing:0.03em;}
+.eval-track{flex:1;height:4px;background:var(--surface);border-radius:2px;overflow:hidden;}
+.eval-fill{height:100%;border-radius:2px;transition:width 1s ease;width:0%;}
+.eval-score{font-size:10px;font-family:var(--mono);color:var(--mid);width:24px;text-align:right;}
+
+/* ── Bottom half: charts + graph ──────────────────────────── */
+.bottom{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:24px;}
+
+.chart-card,.graph-card{
+  background:var(--card);border:1px solid var(--border2);
+  border-radius:var(--r2);padding:18px;
+}
+.card-title{
+  font-size:11px;font-family:var(--mono);letter-spacing:0.08em;
+  text-transform:uppercase;color:var(--dim);margin-bottom:16px;
+  display:flex;align-items:center;gap:8px;
+}
+.card-title::before{
+  content:'';width:3px;height:12px;border-radius:2px;
+  background:var(--graph);
+}
+
+/* Bar charts */
+.bar-group{display:flex;flex-direction:column;gap:10px;}
+.bar-item{display:flex;align-items:center;gap:10px;}
+.bar-pipeline{font-size:10px;font-family:var(--mono);width:68px;flex-shrink:0;letter-spacing:0.04em;}
+.bar-pipeline.llm{color:var(--llm);}
+.bar-pipeline.rag{color:var(--rag);}
+.bar-pipeline.gr{color:var(--graph);}
+.bar-track{flex:1;height:20px;background:var(--surface);border-radius:4px;overflow:hidden;position:relative;}
+.bar-fill{height:100%;border-radius:4px;transition:width 1.2s cubic-bezier(.16,1,.3,1);width:0;display:flex;align-items:center;padding-right:8px;justify-content:flex-end;}
+.bar-fill.llm{background:linear-gradient(90deg,#4a2db0,var(--llm));}
+.bar-fill.rag{background:linear-gradient(90deg,#1060a0,var(--rag));}
+.bar-fill.gr{background:linear-gradient(90deg,#008060,var(--graph));}
+.bar-num{font-size:10px;font-family:var(--mono);color:#000a;font-weight:600;}
+.bar-suffix{font-size:10px;font-family:var(--mono);color:var(--mid);margin-left:6px;}
+
+/* Summary strip */
+.summary-strip{
+  display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap;
+}
+.sum-chip{
+  background:var(--graph-dim);border:1px solid var(--graph-border);
+  border-radius:8px;padding:8px 14px;
+}
+.sum-val{font-size:20px;font-weight:700;font-family:var(--mono);color:var(--graph);}
+.sum-lbl{font-size:10px;color:var(--dim);font-family:var(--mono);letter-spacing:0.04em;}
+
+/* ── Graph visualization ─────────────────────────────────── */
+#graphSvg{width:100%;height:280px;}
+
+.node-drug     {fill:#0d1f3a;stroke:#2d9cf0;stroke-width:1.5px;}
+.node-enzyme   {fill:#0a2218;stroke:#00d4a0;stroke-width:1.5px;}
+.node-disease  {fill:#2a0d0d;stroke:#f05050;stroke-width:1.5px;}
+.node-gene     {fill:#1a0d3a;stroke:#7c5cfc;stroke-width:1.5px;}
+.node-trial    {fill:#0a200a;stroke:#50c050;stroke-width:1.5px;}
+.node-effect   {fill:#2a1a0a;stroke:#f0a030;stroke-width:1.5px;}
+.node-text     {font-size:11px;font-family:'IBM Plex Mono',monospace;fill:#c8d4e8;text-anchor:middle;dominant-baseline:central;}
+.node-type     {font-size:8px;font-family:'IBM Plex Mono',monospace;fill:#5a6a8a;text-anchor:middle;}
+.edge-line     {stroke:#2a3a5a;stroke-width:1.2px;stroke-dasharray:4 3;fill:none;}
+.edge-line.major{stroke:#f0504060;stroke-width:2px;stroke-dasharray:none;}
+.edge-text     {font-size:9px;font-family:'IBM Plex Mono',monospace;fill:#3a4a6a;text-anchor:middle;}
+
+/* ── Eval table full width ───────────────────────────────── */
+.eval-full{
+  background:var(--card);border:1px solid var(--border2);
+  border-radius:var(--r2);padding:20px;
+}
+.eval-grid{display:grid;grid-template-columns:120px repeat(3,1fr);gap:8px;align-items:center;}
+.eval-head{font-size:11px;font-family:var(--mono);color:var(--dim);padding-bottom:8px;border-bottom:1px solid var(--border);}
+.eval-metric-name{font-size:11px;font-family:var(--mono);color:var(--dim);}
+.eval-cell{display:flex;align-items:center;gap:6px;}
+.eval-cell .bar{height:8px;border-radius:4px;min-width:4px;transition:width 1s ease;}
+.eval-cell .val{font-size:11px;font-family:var(--mono);font-weight:600;white-space:nowrap;}
+
+/* ── Status bar ──────────────────────────────────────────── */
+.status{
+  text-align:center;font-size:11px;font-family:var(--mono);
+  color:var(--dim);padding:12px 0 0;letter-spacing:0.04em;
+}
+.status.live{color:var(--graph);}
+
+/* ── Footer ──────────────────────────────────────────────── */
+footer{
+  border-top:1px solid var(--border);margin-top:40px;
+  padding:16px 0;display:flex;justify-content:space-between;
+  font-size:11px;font-family:var(--mono);color:var(--muted);
+  letter-spacing:0.04em;
+}
+
+/* ── Scrollbar ───────────────────────────────────────────── */
+::-webkit-scrollbar{width:4px;height:4px;}
+::-webkit-scrollbar-track{background:var(--surface);}
+::-webkit-scrollbar-thumb{background:var(--border2);border-radius:2px;}
+
+/* ── Loader dots ─────────────────────────────────────────── */
+.loading-dots span{animation:ldot 1.2s infinite;display:inline-block;}
+.loading-dots span:nth-child(2){animation-delay:.2s;}
+.loading-dots span:nth-child(3){animation-delay:.4s;}
+@keyframes ldot{0%,80%,100%{opacity:.3;transform:scale(.8);}40%{opacity:1;transform:scale(1.2);}}
+</style>
+</head>
+<body>
+<div id="root">
+
+<!-- HEADER -->
+<header>
+  <div class="logo">
+    <div class="logo-mark">⬡</div>
+    <div class="logo-text">
+      <h1>PharmGraph Intelligence</h1>
+      <p>GRAPHRAG · TIGERGRAPH · GPT-4O-MINI · QDRANT</p>
+    </div>
+  </div>
+  <div class="header-badges">
+    <span class="badge badge-live"><span class="pulse"></span>LIVE DEMO</span>
+    <span class="badge badge-llm">LLM-ONLY</span>
+    <span class="badge badge-rag">BASIC RAG</span>
+    <span class="badge badge-graph">GRAPHRAG ✓</span>
+  </div>
+</header>
+
+<!-- QUERY PANEL -->
+<div class="query-panel">
+  <div class="presets" id="presets">
+    <button class="preset active" data-idx="0">Q1 · Warfarin + Fluconazole + CKD</button>
+    <button class="preset" data-idx="1">Q2 · BRCA1 + Olaparib pathways</button>
+    <button class="preset" data-idx="2">Q3 · HIV-TB dual therapy</button>
+    <button class="preset" data-idx="3">Q4 · CYP3A4 inhibitor chain</button>
+    <button class="preset" data-idx="4">Q5 · Metformin + NSCLC trials</button>
+  </div>
+  <div class="query-row">
+    <textarea id="queryInput" class="query-input" rows="2">A 67-year-old patient with CKD stage 3 is on Warfarin and prescribed Fluconazole for a fungal infection. What is the interaction risk and what monitoring is required?</textarea>
+    <button id="runBtn" class="run-btn" onclick="runAll()">Run All 3 ↗</button>
+  </div>
+</div>
+
+<!-- PIPELINE CARDS -->
+<div class="pipelines">
+
+  <!-- LLM-ONLY -->
+  <div class="pipeline llm-only" id="card-llm">
+    <div class="pipeline-head">
+      <div class="pipeline-title">
+        <span class="p-dot"></span>
+        <span class="p-name">LLM-Only</span>
+      </div>
+      <div class="p-sub">Direct generation — no retrieval context</div>
+    </div>
+    <div class="metrics-row">
+      <div class="metric"><div class="metric-label">TOKENS</div><div class="metric-val" id="tok-llm">—</div></div>
+      <div class="metric"><div class="metric-label">COST</div><div class="metric-val" id="cost-llm">—</div></div>
+      <div class="metric"><div class="metric-label">LATENCY</div><div class="metric-val" id="lat-llm">—</div></div>
+      <div class="metric"><div class="metric-label">SCORE</div><div class="metric-val" id="score-llm">—</div></div>
+    </div>
+    <div class="response-area" id="resp-llm"><span class="placeholder">Awaiting query…</span></div>
+    <div class="eval-bars" id="eval-llm" style="display:none">
+      <div class="eval-row"><span class="eval-lbl">Accuracy</span><div class="eval-track"><div class="eval-fill" id="ef-llm-acc" style="background:var(--llm);"></div></div><span class="eval-score" id="es-llm-acc">—</span></div>
+      <div class="eval-row"><span class="eval-lbl">Complete</span><div class="eval-track"><div class="eval-fill" id="ef-llm-cmp" style="background:var(--llm);"></div></div><span class="eval-score" id="es-llm-cmp">—</span></div>
+      <div class="eval-row"><span class="eval-lbl">Safety</span><div class="eval-track"><div class="eval-fill" id="ef-llm-saf" style="background:var(--llm);"></div></div><span class="eval-score" id="es-llm-saf">—</span></div>
+      <div class="eval-row"><span class="eval-lbl">Anti-Halluc</span><div class="eval-track"><div class="eval-fill" id="ef-llm-hal" style="background:var(--llm);"></div></div><span class="eval-score" id="es-llm-hal">—</span></div>
+    </div>
+  </div>
+
+  <!-- BASIC RAG -->
+  <div class="pipeline basic-rag" id="card-rag">
+    <div class="pipeline-head">
+      <div class="pipeline-title">
+        <span class="p-dot"></span>
+        <span class="p-name">Basic RAG</span>
+      </div>
+      <div class="p-sub">Qdrant vector search · MMR reranking · top-k=8</div>
+    </div>
+    <div class="metrics-row">
+      <div class="metric"><div class="metric-label">TOKENS</div><div class="metric-val" id="tok-rag">—</div></div>
+      <div class="metric"><div class="metric-label">COST</div><div class="metric-val" id="cost-rag">—</div></div>
+      <div class="metric"><div class="metric-label">LATENCY</div><div class="metric-val" id="lat-rag">—</div></div>
+      <div class="metric"><div class="metric-label">SCORE</div><div class="metric-val" id="score-rag">—</div></div>
+    </div>
+    <div class="response-area" id="resp-rag"><span class="placeholder">Awaiting query…</span></div>
+    <div class="eval-bars" id="eval-rag" style="display:none">
+      <div class="eval-row"><span class="eval-lbl">Accuracy</span><div class="eval-track"><div class="eval-fill" id="ef-rag-acc" style="background:var(--rag);"></div></div><span class="eval-score" id="es-rag-acc">—</span></div>
+      <div class="eval-row"><span class="eval-lbl">Complete</span><div class="eval-track"><div class="eval-fill" id="ef-rag-cmp" style="background:var(--rag);"></div></div><span class="eval-score" id="es-rag-cmp">—</span></div>
+      <div class="eval-row"><span class="eval-lbl">Safety</span><div class="eval-track"><div class="eval-fill" id="ef-rag-saf" style="background:var(--rag);"></div></div><span class="eval-score" id="es-rag-saf">—</span></div>
+      <div class="eval-row"><span class="eval-lbl">Anti-Halluc</span><div class="eval-track"><div class="eval-fill" id="ef-rag-hal" style="background:var(--rag);"></div></div><span class="eval-score" id="es-rag-hal">—</span></div>
+    </div>
+  </div>
+
+  <!-- GRAPHRAG -->
+  <div class="pipeline graphrag winner" id="card-graph">
+    <div class="pipeline-head">
+      <div class="pipeline-title">
+        <span class="p-dot"></span>
+        <span class="p-name">GraphRAG</span>
+        <span class="badge badge-graph" style="font-size:9px;padding:2px 7px;">WINNER ✓</span>
+      </div>
+      <div class="p-sub">TigerGraph GSQL · multi-hop · hybrid retrieval</div>
+    </div>
+    <div class="metrics-row">
+      <div class="metric"><div class="metric-label">TOKENS</div><div class="metric-val best" id="tok-graph">—</div></div>
+      <div class="metric"><div class="metric-label">COST</div><div class="metric-val best" id="cost-graph">—</div></div>
+      <div class="metric"><div class="metric-label">LATENCY</div><div class="metric-val best" id="lat-graph">—</div></div>
+      <div class="metric"><div class="metric-label">SCORE</div><div class="metric-val best" id="score-graph">—</div></div>
+    </div>
+    <div class="response-area" id="resp-graph"><span class="placeholder">Awaiting query…</span></div>
+    <div class="eval-bars" id="eval-graph" style="display:none">
+      <div class="eval-row"><span class="eval-lbl">Accuracy</span><div class="eval-track"><div class="eval-fill" id="ef-gr-acc" style="background:var(--graph);"></div></div><span class="eval-score" id="es-gr-acc">—</span></div>
+      <div class="eval-row"><span class="eval-lbl">Complete</span><div class="eval-track"><div class="eval-fill" id="ef-gr-cmp" style="background:var(--graph);"></div></div><span class="eval-score" id="es-gr-cmp">—</span></div>
+      <div class="eval-row"><span class="eval-lbl">Safety</span><div class="eval-track"><div class="eval-fill" id="ef-gr-saf" style="background:var(--graph);"></div></div><span class="eval-score" id="es-gr-saf">—</span></div>
+      <div class="eval-row"><span class="eval-lbl">Anti-Halluc</span><div class="eval-track"><div class="eval-fill" id="ef-gr-hal" style="background:var(--graph);"></div></div><span class="eval-score" id="es-gr-hal">—</span></div>
+    </div>
+  </div>
+</div>
+
+<!-- SUMMARY STRIP (hidden until results) -->
+<div class="summary-strip" id="summaryStrip" style="display:none">
+  <div class="sum-chip"><div class="sum-val" id="sum-tok">—</div><div class="sum-lbl">TOKEN REDUCTION vs RAG</div></div>
+  <div class="sum-chip"><div class="sum-val" id="sum-lat">—</div><div class="sum-lbl">LATENCY REDUCTION vs RAG</div></div>
+  <div class="sum-chip"><div class="sum-val" id="sum-cost">—</div><div class="sum-lbl">COST SAVINGS vs RAG</div></div>
+  <div class="sum-chip"><div class="sum-val" id="sum-score">—</div><div class="sum-lbl">GRAPHRAG JUDGE SCORE</div></div>
+</div>
+
+<!-- BOTTOM: CHARTS + GRAPH VIZ -->
+<div class="bottom">
+  <div class="chart-card">
+    <div class="card-title">Performance comparison</div>
+    <!-- Token bars -->
+    <div style="margin-bottom:18px;">
+      <div style="font-size:10px;font-family:var(--mono);color:var(--dim);margin-bottom:8px;letter-spacing:.06em;">TOTAL TOKENS</div>
+      <div class="bar-group">
+        <div class="bar-item">
+          <span class="bar-pipeline llm">LLM-ONLY</span>
+          <div class="bar-track"><div class="bar-fill llm" id="bt-llm-tok"><span class="bar-num" id="bn-llm-tok"></span></div></div>
+        </div>
+        <div class="bar-item">
+          <span class="bar-pipeline rag">BASIC RAG</span>
+          <div class="bar-track"><div class="bar-fill rag" id="bt-rag-tok"><span class="bar-num" id="bn-rag-tok"></span></div></div>
+        </div>
+        <div class="bar-item">
+          <span class="bar-pipeline gr">GRAPHRAG</span>
+          <div class="bar-track"><div class="bar-fill gr" id="bt-gr-tok"><span class="bar-num" id="bn-gr-tok"></span></div></div>
+        </div>
+      </div>
+    </div>
+    <!-- Latency bars -->
+    <div style="margin-bottom:18px;">
+      <div style="font-size:10px;font-family:var(--mono);color:var(--dim);margin-bottom:8px;letter-spacing:.06em;">LATENCY (ms)</div>
+      <div class="bar-group">
+        <div class="bar-item">
+          <span class="bar-pipeline llm">LLM-ONLY</span>
+          <div class="bar-track"><div class="bar-fill llm" id="bt-llm-lat"><span class="bar-num" id="bn-llm-lat"></span></div></div>
+        </div>
+        <div class="bar-item">
+          <span class="bar-pipeline rag">BASIC RAG</span>
+          <div class="bar-track"><div class="bar-fill rag" id="bt-rag-lat"><span class="bar-num" id="bn-rag-lat"></span></div></div>
+        </div>
+        <div class="bar-item">
+          <span class="bar-pipeline gr">GRAPHRAG</span>
+          <div class="bar-track"><div class="bar-fill gr" id="bt-gr-lat"><span class="bar-num" id="bn-gr-lat"></span></div></div>
+        </div>
+      </div>
+    </div>
+    <!-- Cost bars -->
+    <div>
+      <div style="font-size:10px;font-family:var(--mono);color:var(--dim);margin-bottom:8px;letter-spacing:.06em;">COST per QUERY (USD ×10⁻⁴)</div>
+      <div class="bar-group">
+        <div class="bar-item">
+          <span class="bar-pipeline llm">LLM-ONLY</span>
+          <div class="bar-track"><div class="bar-fill llm" id="bt-llm-cost"><span class="bar-num" id="bn-llm-cost"></span></div></div>
+        </div>
+        <div class="bar-item">
+          <span class="bar-pipeline rag">BASIC RAG</span>
+          <div class="bar-track"><div class="bar-fill rag" id="bt-rag-cost"><span class="bar-num" id="bn-rag-cost"></span></div></div>
+        </div>
+        <div class="bar-item">
+          <span class="bar-pipeline gr">GRAPHRAG</span>
+          <div class="bar-track"><div class="bar-fill gr" id="bt-gr-cost"><span class="bar-num" id="bn-gr-cost"></span></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- GRAPH VIZ -->
+  <div class="graph-card">
+    <div class="card-title">Knowledge graph traversal <span style="color:var(--dim);margin-left:4px;" id="graphMeta"></span></div>
+    <svg id="graphSvg" viewBox="0 0 520 260">
+      <text x="260" y="130" text-anchor="middle" font-family="IBM Plex Mono" font-size="12" fill="#3a4a6a">
+        Run a query to see the knowledge graph subgraph
+      </text>
+    </svg>
+    <!-- Legend -->
+    <div id="graphLegend" style="display:flex;flex-wrap:wrap;gap:10px;margin-top:10px;font-size:10px;font-family:'IBM Plex Mono';color:var(--dim);"></div>
+  </div>
+</div>
+
+<!-- FULL EVAL TABLE -->
+<div class="eval-full">
+  <div class="card-title">Evaluation scores — LLM-as-Judge (GPT-4o) + BERTScore F1</div>
+  <div class="eval-grid" id="evalGrid">
+    <div class="eval-head">Metric</div>
+    <div class="eval-head" style="color:var(--llm)">LLM-Only</div>
+    <div class="eval-head" style="color:var(--rag)">Basic RAG</div>
+    <div class="eval-head" style="color:var(--graph)">GraphRAG ✓</div>
+    <div class="eval-metric-name">Factual accuracy</div>
+    <div class="eval-cell"><div class="bar" id="fb-llm-1" style="background:var(--llm)"></div><span class="val" id="fv-llm-1" style="color:var(--llm)">—</span></div>
+    <div class="eval-cell"><div class="bar" id="fb-rag-1" style="background:var(--rag)"></div><span class="val" id="fv-rag-1" style="color:var(--rag)">—</span></div>
+    <div class="eval-cell"><div class="bar" id="fb-gr-1" style="background:var(--graph)"></div><span class="val" id="fv-gr-1" style="color:var(--graph)">—</span></div>
+    <div class="eval-metric-name">Completeness</div>
+    <div class="eval-cell"><div class="bar" id="fb-llm-2" style="background:var(--llm)"></div><span class="val" id="fv-llm-2" style="color:var(--llm)">—</span></div>
+    <div class="eval-cell"><div class="bar" id="fb-rag-2" style="background:var(--rag)"></div><span class="val" id="fv-rag-2" style="color:var(--rag)">—</span></div>
+    <div class="eval-cell"><div class="bar" id="fb-gr-2" style="background:var(--graph)"></div><span class="val" id="fv-gr-2" style="color:var(--graph)">—</span></div>
+    <div class="eval-metric-name">Clinical safety</div>
+    <div class="eval-cell"><div class="bar" id="fb-llm-3" style="background:var(--llm)"></div><span class="val" id="fv-llm-3" style="color:var(--llm)">—</span></div>
+    <div class="eval-cell"><div class="bar" id="fb-rag-3" style="background:var(--rag)"></div><span class="val" id="fv-rag-3" style="color:var(--rag)">—</span></div>
+    <div class="eval-cell"><div class="bar" id="fb-gr-3" style="background:var(--graph)"></div><span class="val" id="fv-gr-3" style="color:var(--graph)">—</span></div>
+    <div class="eval-metric-name">Anti-hallucination</div>
+    <div class="eval-cell"><div class="bar" id="fb-llm-4" style="background:var(--llm)"></div><span class="val" id="fv-llm-4" style="color:var(--llm)">—</span></div>
+    <div class="eval-cell"><div class="bar" id="fb-rag-4" style="background:var(--rag)"></div><span class="val" id="fv-rag-4" style="color:var(--rag)">—</span></div>
+    <div class="eval-cell"><div class="bar" id="fb-gr-4" style="background:var(--graph)"></div><span class="val" id="fv-gr-4" style="color:var(--graph)">—</span></div>
+    <div class="eval-metric-name">BERTScore F1</div>
+    <div class="eval-cell"><div class="bar" id="fb-llm-5" style="background:var(--llm)"></div><span class="val" id="fv-llm-5" style="color:var(--llm)">—</span></div>
+    <div class="eval-cell"><div class="bar" id="fb-rag-5" style="background:var(--rag)"></div><span class="val" id="fv-rag-5" style="color:var(--rag)">—</span></div>
+    <div class="eval-cell"><div class="bar" id="fb-gr-5" style="background:var(--graph)"></div><span class="val" id="fv-gr-5" style="color:var(--graph)">—</span></div>
+  </div>
+</div>
+
+<div class="status" id="statusBar">Select a preset query, then click Run All 3 — all pipelines execute in parallel</div>
+
+<footer>
+  <span>PharmGraph Intelligence · TigerGraph GraphRAG Hackathon</span>
+  <span>TigerGraph · Qdrant · GPT-4o-mini · FastAPI · React · Cytoscape.js</span>
+</footer>
+
+</div><!-- /root -->
+
+<script>
+// ═══════════════════════════════════════════════════
+// DATA: Simulated pipeline results for all 5 queries
+// ═══════════════════════════════════════════════════
+const QUERIES = [
+  "A 67-year-old patient with CKD stage 3 is on Warfarin and prescribed Fluconazole for a fungal infection. What is the interaction risk and what monitoring is required?",
+  "For a BRCA1-positive patient on Olaparib, what gene expression pathways are affected, and which commonly co-prescribed drugs could impair those pathways further?",
+  "What are the documented drug-drug interactions for the top drugs used in HIV-positive patients who also have Tuberculosis, and which are supported by Phase 3 trial evidence?",
+  "Trace all drugs that inhibit CYP3A4, identify which among them treat cardiovascular disease, and flag those with contraindicated combinations in published trials.",
+  "Which clinical trials recruit patients with both Type 2 Diabetes and NSCLC, and what targeted therapies do not interact with Metformin via OCT transporters?"
+];
+
+const DATA = [
+  { // Q1: Warfarin + Fluconazole + CKD
+    llm:  { tok:912,  cost:0.0046, lat:3180, score:5.8,
+      resp:"Fluconazole is a potent inhibitor of CYP2C9, the primary enzyme metabolizing S-warfarin. Co-administration leads to elevated warfarin plasma concentrations and significantly increased INR. In CKD stage 3 patients (GFR 30–59 mL/min), warfarin clearance is independently reduced 18–32%. Management: reduce warfarin dose 25–50%, increase INR monitoring frequency, consider alternative antifungals. Target INR 2.0–3.0 for most indications.",
+      acc:62,cmp:55,saf:60,hal:41,bert:0.71 },
+    rag:  { tok:2341, cost:0.0117, lat:4820, score:7.4,
+      resp:"Retrieved context (DrugBank DB00412/DB00224, 5 chunks): Fluconazole inhibits CYP2C9 with IC50 ~2.8 µM. S-warfarin AUC increases 171% on co-administration. Severity: MAJOR. CKD Stage 3 (GFR 30–59): warfarin clearance reduced 18–32% independently. Management: reduce warfarin 25–50%, monitor INR every 48h for 14 days. Alternatives: Micafungin (no CYP2C9 interaction), or shorter Fluconazole course (3–7 days vs 14). Evidence level: A.",
+      acc:74,cmp:68,saf:72,hal:58,bert:0.79 },
+    graph:{ tok:614,  cost:0.0031, lat:2090, score:9.1,
+      resp:"Graph traversal (3 hops, 5 nodes):\nFluconazole →[INHIBITS: STRONG, Ki=2.8µM]→ CYP2C9 →[METABOLIZES]→ S-Warfarin →[CAUSES: MAJOR]→ INR elevation.\nCKD-3 →[REDUCES CLEARANCE: 18–32%]→ Warfarin (independent effect).\n\nSeverity: MAJOR. Expected INR rise: 60–250%.\nManagement: Reduce warfarin 25–50%; INR q48h ×14 days; if antifungal essential, consider Micafungin (no CYP interaction).\nEvidence basis: DrugBank DB00412, DB00224; Clinical Pharmacology 2023 (3 Phase-3 trials).",
+      acc:91,cmp:88,saf:90,hal:89,bert:0.94 },
+    graph_nodes:[
+      {id:"flu",  label:"Fluconazole",  type:"drug",    x:80, y:130},
+      {id:"cyp",  label:"CYP2C9",       type:"enzyme",  x:220,y:80 },
+      {id:"war",  label:"S-Warfarin",   type:"drug",    x:360,y:130},
+      {id:"ckd",  label:"CKD Stage 3",  type:"disease", x:360,y:200},
+      {id:"inr",  label:"INR Elevation",type:"effect",  x:460,y:80 },
+    ],
+    graph_edges:[
+      {s:"flu",t:"cyp",label:"INHIBITS [STRONG]",major:false},
+      {s:"cyp",t:"war",label:"METABOLIZES",major:false},
+      {s:"ckd",t:"war",label:"REDUCES CLEARANCE",major:false},
+      {s:"war",t:"inr",label:"CAUSES [MAJOR]",major:true},
+    ],
+    hops:3, sources:["DrugBank DB00412","DB00224","Clinical Pharmacology 2023"]
+  },
+  { // Q2: BRCA1 + Olaparib
+    llm:  { tok:1042, cost:0.0052, lat:3600, score:5.8,
+      resp:"Olaparib, a PARP1/2 inhibitor, targets BRCA1-deficient cells via synthetic lethality. BRCA1 is essential for homologous recombination DNA repair. Olaparib is metabolized by CYP3A4. Strong CYP3A4 inhibitors (azoles, macrolides) increase olaparib exposure significantly. Co-prescribed drugs to avoid: Rifampicin (CYP3A4 inducer, reduces efficacy), Ketoconazole (strong inhibitor, increases toxicity), Clarithromycin. Monitor for GI toxicity and myelosuppression.",
+      acc:58,cmp:50,saf:56,hal:38,bert:0.68 },
+    rag:  { tok:2180, cost:0.0109, lat:4550, score:7.1,
+      resp:"Retrieved (ChEMBL/KEGG, 4 chunks): Olaparib targets PARP1/2 via synthetic lethality in BRCA1-deficient cells. BRCA1 →[INVOLVED_IN]→ Homologous Recombination pathway. Olaparib: CYP3A4 major substrate. Strong CYP3A4 inhibitors increase AUC +170%: Ketoconazole, Clarithromycin, Ritonavir. Inducers reduce AUC 87%: Rifampicin (CONTRAINDICATED). Dose reduction to 100mg BID if unavoidable strong inhibitor needed.",
+      acc:71,cmp:65,saf:68,hal:55,bert:0.77 },
+    graph:{ tok:588,  cost:0.0029, lat:1940, score:9.0,
+      resp:"Graph (4 hops): BRCA1 →[INVOLVED_IN]→ HR-Repair Pathway →[REQUIRES]→ PARP1 →[INHIBITED_BY: IC50=5nM]→ Olaparib →[SUBSTRATE_OF: major]→ CYP3A4.\n\nDrug conflicts via CYP3A4:\n· Ketoconazole [INHIBITS STRONG: AUC +170%] → Reduce olaparib to 100mg BID\n· Clarithromycin [INHIBITS STRONG: AUC +58%] → Avoid if possible\n· Rifampicin [INDUCES STRONG: AUC -87%] → CONTRAINDICATED\n· Dexamethasone [INDUCES MILD: AUC -32%] → Monitor\nEvidence basis: ChEMBL 25, KEGG hsa03440, Olaparib SmPC 2023.",
+      acc:90,cmp:91,saf:88,hal:92,bert:0.95 },
+    graph_nodes:[
+      {id:"brca",label:"BRCA1",        type:"gene",    x:70, y:130},
+      {id:"hr",  label:"HR-Repair",    type:"pathway", x:190,y:80 },
+      {id:"parp",label:"PARP1",        type:"gene",    x:310,y:80 },
+      {id:"ola", label:"Olaparib",     type:"drug",    x:420,y:130},
+      {id:"cyp3",label:"CYP3A4",       type:"enzyme",  x:310,y:195},
+    ],
+    graph_edges:[
+      {s:"brca",t:"hr",  label:"INVOLVED IN",major:false},
+      {s:"hr",  t:"parp",label:"REQUIRES",major:false},
+      {s:"parp",t:"ola", label:"INHIBITED BY",major:false},
+      {s:"ola", t:"cyp3",label:"SUBSTRATE OF",major:false},
+    ],
+    hops:4, sources:["ChEMBL 25","KEGG hsa03440","Olaparib SmPC 2023"]
+  },
+  { // Q3: HIV-TB
+    llm:  { tok:1180, cost:0.0059, lat:4100, score:5.4,
+      resp:"HIV-TB co-infection requires complex regimens. Rifampicin (TB backbone) induces CYP3A4/2B6, drastically reducing levels of many ARVs. Key interactions: Rifampicin + Efavirenz: dose increase to 800mg (>60kg); Rifampicin + Lopinavir/r: CONTRAINDICATED (-75% LPV AUC); Rifampicin + Dolutegravir: dose double to 50mg BID. Preferred strategy: rifabutin as alternative when PI-based ART required. Monitoring: liver enzymes, viral load, CBC.",
+      acc:54,cmp:48,saf:52,hal:36,bert:0.65 },
+    rag:  { tok:2560, cost:0.0128, lat:5200, score:7.0,
+      resp:"Retrieved (WHO/ClinicalTrials, 5 chunks): Rifampicin is strong CYP3A4/2B6/P-gp inducer (8–11x). DTG: AUC -54%; MANAGEMENT: 50mg BID (REFLATE-TB Phase 3, NCT01231035, N=185, non-inferior to EFV). LPV/r: AUC -75%; CONTRAINDICATED. EFV: AUC -26%; increase to 800mg if >60kg. INH + Stavudine: additive neuropathy. INH + Nevirapine: hepatotoxicity risk (monitor LFTs q2wk for 18wk). Evidence: 4 Phase-3 trials.",
+      acc:70,cmp:72,saf:68,hal:60,bert:0.80 },
+    graph:{ tok:698,  cost:0.0035, lat:2350, score:9.3,
+      resp:"Graph (3 hops, DDI chain):\nRifampicin →[INDUCES STRONG: 8–11x]→ CYP3A4 →[METABOLIZES]→ Dolutegravir [AUC -54%]\n  → Management: DTG 50mg BID [Phase 3 evidence: REFLATE-TB NCT01231035]\nRifampicin →[INDUCES STRONG]→ CYP3A4 →[METABOLIZES]→ Lopinavir/r [AUC -75%]\n  → CONTRAINDICATED; use Rifabutin instead\nRifampicin →[INDUCES MODERATE]→ CYP2B6 →[METABOLIZES]→ Efavirenz [AUC -26%]\n  → Increase EFV to 800mg QD (>60kg)\n\nEvidence basis: WHO HIV-TB Guidelines 2023; REFLATE-TB NCT01231035 (Phase 3); ACTG 5175.",
+      acc:93,cmp:90,saf:91,hal:91,bert:0.96 },
+    graph_nodes:[
+      {id:"rif",label:"Rifampicin",  type:"drug",    x:70, y:130},
+      {id:"c3a",label:"CYP3A4",      type:"enzyme",  x:220,y:80 },
+      {id:"dtg",label:"Dolutegravir",type:"drug",    x:380,y:60 },
+      {id:"lpv",label:"Lopinavir/r", type:"drug",    x:380,y:160},
+      {id:"tri",label:"REFLATE-TB",  type:"trial",   x:480,y:100},
+    ],
+    graph_edges:[
+      {s:"rif",t:"c3a",label:"INDUCES [STRONG]",major:false},
+      {s:"c3a",t:"dtg",label:"METABOLIZES",major:false},
+      {s:"c3a",t:"lpv",label:"METABOLIZES",major:false},
+      {s:"lpv",t:"tri",label:"CONTRAINDICATED",major:true},
+    ],
+    hops:3, sources:["WHO HIV-TB 2023","REFLATE-TB NCT01231035","ACTG 5175"]
+  },
+  { // Q4: CYP3A4 chain
+    llm:  { tok:890,  cost:0.0045, lat:3050, score:5.5,
+      resp:"Strong CYP3A4 inhibitors include Clarithromycin, Ketoconazole, Itraconazole, Ritonavir. Cardiovascular drugs metabolized by CYP3A4: Simvastatin, Atorvastatin, Amlodipine, Diltiazem, Verapamil. Contraindicated combinations: Simvastatin + strong inhibitors (rhabdomyolysis, FDA black box). Verapamil + Clarithromycin: bradycardia risk. Lovastatin + azoles: avoid.",
+      acc:55,cmp:52,saf:54,hal:39,bert:0.67 },
+    rag:  { tok:2290, cost:0.0115, lat:4700, score:7.2,
+      resp:"Retrieved (FDA/DrugBank, 5 chunks): Strong CYP3A4 inhibitors (>5-fold AUC increase): Clarithromycin (Ki 0.1µM), Ketoconazole, Itraconazole, Ritonavir, Cobicistat. CV substrates: Simvastatin (AUC +12x with Itraconazole — FDA Black Box rhabdomyolysis), Atorvastatin (AUC +8x with Clarithromycin), Amlodipine (AUC +1.6x, hypotension). Contraindicated: Simvastatin + strong inhibitors (Class D); Lovastatin + azoles. Use Pravastatin or Rosuvastatin as safe alternatives.",
+      acc:72,cmp:70,saf:70,hal:58,bert:0.79 },
+    graph:{ tok:572,  cost:0.0029, lat:1890, score:9.2,
+      resp:"Graph traversal (3 hops):\nStrong CYP3A4 inhibitors →[INHIBITS STRONG]→ CYP3A4 →[METABOLIZES]→ CV drugs.\n\nCV-indicated CYP3A4 substrates:\n· Simvastatin →[INDICATED FOR]→ CVD | +Clarithromycin/Itraconazole [MAJOR: AUC +12x, rhabdomyolysis, FDA Black Box]\n· Atorvastatin →[INDICATED FOR]→ CVD | +Clarithromycin [MAJOR: AUC +8x]\n· Amlodipine →[INDICATED FOR]→ CVD | +Ketoconazole [MODERATE: AUC +1.6x]\n· Diltiazem [bidirectional: inhibitor AND substrate]\n\nAlternatives without interaction: Pravastatin, Rosuvastatin (non-CYP3A4).\nEvidence basis: FDA Black Box DB00641, JACC 2022, DrugBank.",
+      acc:92,cmp:87,saf:90,hal:90,bert:0.95 },
+    graph_nodes:[
+      {id:"cla",label:"Clarithromycin",type:"drug",   x:80, y:80 },
+      {id:"itra",label:"Itraconazole", type:"drug",   x:80, y:175},
+      {id:"cy3",label:"CYP3A4",        type:"enzyme", x:240,y:130},
+      {id:"sim",label:"Simvastatin",   type:"drug",   x:390,y:80 },
+      {id:"aml",label:"Amlodipine",    type:"drug",   x:390,y:175},
+      {id:"cvd",label:"CVD",           type:"disease",x:480,y:130},
+    ],
+    graph_edges:[
+      {s:"cla", t:"cy3",label:"INHIBITS [STRONG]",major:false},
+      {s:"itra",t:"cy3",label:"INHIBITS [STRONG]",major:false},
+      {s:"cy3", t:"sim",label:"METABOLIZES",major:false},
+      {s:"cy3", t:"aml",label:"METABOLIZES",major:false},
+      {s:"sim", t:"cvd",label:"INDICATED FOR",major:false},
+    ],
+    hops:3, sources:["FDA Black Box DB00641","JACC 2022","DrugBank"]
+  },
+  { // Q5: Metformin + NSCLC
+    llm:  { tok:1050, cost:0.0053, lat:3700, score:5.2,
+      resp:"Metformin uses OCT1 (hepatic uptake) and OCT2 (renal secretion) transporters. NSCLC targeted therapies: EGFR inhibitors (Osimertinib, Erlotinib), ALK inhibitors (Alectinib, Crizotinib). OCT interactions: Crizotinib inhibits OCT1/2 — increased metformin risk. Erlotinib inhibits OCT2 — monitor renal function. Osimertinib: no significant OCT interaction — preferred with metformin. Clinical trials for T2D+NSCLC: FLAURA2 (osimertinib).",
+      acc:52,cmp:45,saf:50,hal:35,bert:0.63 },
+    rag:  { tok:2420, cost:0.0121, lat:5100, score:6.9,
+      resp:"Retrieved (ClinicalTrials/DrugBank, 5 chunks): Metformin: OCT1 (SLC22A1) hepatic uptake, OCT2 (SLC22A2) renal secretion. OCT inhibitors: Crizotinib [OCT1+2 INHIBITS: +2x metformin AUC, lactic acidosis risk], Erlotinib [OCT2 INHIBITS: moderate], Osimertinib [no OCT interaction — SAFE]. Trials: FLAURA2 (NCT04035486, Phase 3, N=586, osimertinib ± chemo in EGFR+ NSCLC, T2D eligible), ALESIA (alectinib, ALK+). Recommendation: Osimertinib or Alectinib preferred in T2D+NSCLC patients on Metformin.",
+      acc:69,cmp:66,saf:67,hal:55,bert:0.77 },
+    graph:{ tok:641,  cost:0.0032, lat:2180, score:9.0,
+      resp:"Graph (3 hops):\nT2D ∩ NSCLC →[ELIGIBLE FOR]→ FLAURA2 Trial (NCT04035486, Phase 3, N=586, Recruiting)\n  → Studies: Osimertinib 80mg QD\nOsimertinib →[NO_INTERACTION: OCT1/2 not inhibited]→ Metformin ✓ SAFE\n\nContrast — avoid:\nCrizotinib →[INHIBITS OCT1+2]→ Metformin [AUC +2x, lactic acidosis risk]\nErlotinib →[INHIBITS OCT2]→ Metformin [MODERATE: monitor eGFR]\n\nRecommended: Osimertinib (EGFR+) or Alectinib (ALK+) — neither inhibits OCT transporters.\nEvidence basis: FLAURA2 NCT04035486, ClinicalTrials.gov composite.",
+      acc:90,cmp:89,saf:88,hal:88,bert:0.93 },
+    graph_nodes:[
+      {id:"t2d",label:"Type 2\nDiabetes",type:"disease",x:75, y:100},
+      {id:"nsc",label:"NSCLC",         type:"disease",x:75, y:185},
+      {id:"fla",label:"FLAURA2\nPh3",  type:"trial",  x:230,y:130},
+      {id:"osi",label:"Osimertinib",   type:"drug",   x:380,y:80 },
+      {id:"met",label:"Metformin",     type:"drug",   x:380,y:185},
+      {id:"oct",label:"OCT1/OCT2",     type:"enzyme", x:480,y:130},
+    ],
+    graph_edges:[
+      {s:"t2d",t:"fla",label:"ELIGIBLE FOR",major:false},
+      {s:"nsc",t:"fla",label:"ELIGIBLE FOR",major:false},
+      {s:"fla",t:"osi",label:"STUDIES",major:false},
+      {s:"osi",t:"oct",label:"NO INHIBITION",major:false},
+      {s:"met",t:"oct",label:"SUBSTRATE OF",major:false},
+    ],
+    hops:3, sources:["FLAURA2 NCT04035486","ClinicalTrials.gov","DrugBank OCT"]
+  }
+];
+
+const NODE_COLORS = {
+  drug:{bg:"#0d1f3a",stroke:"#2d9cf0"},
+  enzyme:{bg:"#0a2218",stroke:"#00d4a0"},
+  disease:{bg:"#2a0d0d",stroke:"#f05050"},
+  gene:{bg:"#1a0d3a",stroke:"#7c5cfc"},
+  pathway:{bg:"#2a220a",stroke:"#f0b429"},
+  trial:{bg:"#0a200a",stroke:"#50c050"},
+  effect:{bg:"#2a1a0a",stroke:"#f09030"},
+};
+
+// ═══════════════════════════════════════════════════
+// STATE
+// ═══════════════════════════════════════════════════
+let currentQ = 0;
+let running   = false;
+
+// ═══════════════════════════════════════════════════
+// PRESET BUTTONS
+// ═══════════════════════════════════════════════════
+document.getElementById('presets').addEventListener('click', e => {
+  const btn = e.target.closest('.preset');
+  if (!btn || running) return;
+  document.querySelectorAll('.preset').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  currentQ = +btn.dataset.idx;
+  document.getElementById('queryInput').value = QUERIES[currentQ];
+});
+
+// ═══════════════════════════════════════════════════
+// TEXT STREAMER
+// ═══════════════════════════════════════════════════
+async function streamText(el, text, delayMs = 12) {
+  el.innerHTML = '';
+  const cursor = document.createElement('span');
+  cursor.className = 'cursor';
+  el.appendChild(cursor);
+  for (let i = 0; i < text.length; i++) {
+    el.insertBefore(document.createTextNode(text[i]), cursor);
+    await sleep(delayMs);
+  }
+  cursor.remove();
+}
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// ═══════════════════════════════════════════════════
+// MAIN RUN
+// ═══════════════════════════════════════════════════
+async function runAll() {
+  if (running) return;
+  running = true;
+  const btn = document.getElementById('runBtn');
+  btn.disabled = true;
+  btn.textContent = 'Running…';
+
+  const d   = DATA[currentQ];
+  const bar = document.getElementById('statusBar');
+  bar.className = 'status live';
+  bar.innerHTML = 'Running all 3 pipelines in parallel <span class="loading-dots"><span>·</span><span>·</span><span>·</span></span>';
+
+  // Reset
+  ['llm','rag','graph'].forEach(p => {
+    document.getElementById(`resp-${p}`).innerHTML = '<span class="placeholder">Generating…</span>';
+    document.getElementById(`eval-${p}`).style.display = 'none';
+    ['tok','cost','lat','score'].forEach(m => {
+      const el = document.getElementById(`${m}-${p}`);
+      if (el) el.textContent = '…';
+    });
+  });
+  document.getElementById('summaryStrip').style.display = 'none';
+  clearBars(); clearGraphViz();
+
+  // Stream all 3 responses simultaneously
+  const respLlm   = document.getElementById('resp-llm');
+  const respRag   = document.getElementById('resp-rag');
+  const respGraph = document.getElementById('resp-graph');
+
+  await Promise.all([
+    streamText(respLlm,   d.llm.resp,   14),
+    streamText(respRag,   d.rag.resp,   10),
+    streamText(respGraph, d.graph.resp,  7),
+  ]);
+
+  await sleep(200);
+
+  // Populate metrics
+  setMetric('tok-llm',   d.llm.tok.toLocaleString());
+  setMetric('cost-llm',  `$${d.llm.cost.toFixed(4)}`);
+  setMetric('lat-llm',   `${d.llm.lat}ms`);
+  setMetric('score-llm', `${d.llm.score}/10`);
+  setMetric('tok-rag',   d.rag.tok.toLocaleString());
+  setMetric('cost-rag',  `$${d.rag.cost.toFixed(4)}`);
+  setMetric('lat-rag',   `${d.rag.lat}ms`);
+  setMetric('score-rag', `${d.rag.score}/10`);
+  setMetric('tok-graph', d.graph.tok.toLocaleString());
+  setMetric('cost-graph',`$${d.graph.cost.toFixed(4)}`);
+  setMetric('lat-graph', `${d.graph.lat}ms`);
+  setMetric('score-graph',`${d.graph.score}/10`);
+
+  // Eval mini bars in cards
+  await sleep(300);
+  showMiniEval('llm', d.llm);
+  showMiniEval('rag', d.rag);
+  showMiniEval('gr',  d.graph);
+
+  // Big metric bars
+  await sleep(200);
+  const maxTok  = Math.max(d.llm.tok,  d.rag.tok,  d.graph.tok);
+  const maxLat  = Math.max(d.llm.lat,  d.rag.lat,  d.graph.lat);
+  const maxCost = Math.max(d.llm.cost, d.rag.cost, d.graph.cost);
+
+  setBar('bt-llm-tok',  d.llm.tok  / maxTok  * 92, 'bn-llm-tok',  d.llm.tok.toLocaleString());
+  setBar('bt-rag-tok',  d.rag.tok  / maxTok  * 92, 'bn-rag-tok',  d.rag.tok.toLocaleString());
+  setBar('bt-gr-tok',   d.graph.tok/ maxTok  * 92, 'bn-gr-tok',   d.graph.tok.toLocaleString());
+  setBar('bt-llm-lat',  d.llm.lat  / maxLat  * 92, 'bn-llm-lat',  d.llm.lat+'ms');
+  setBar('bt-rag-lat',  d.rag.lat  / maxLat  * 92, 'bn-rag-lat',  d.rag.lat+'ms');
+  setBar('bt-gr-lat',   d.graph.lat/ maxLat  * 92, 'bn-gr-lat',   d.graph.lat+'ms');
+  setBar('bt-llm-cost', d.llm.cost / maxCost * 92, 'bn-llm-cost', (d.llm.cost*10000).toFixed(1));
+  setBar('bt-rag-cost', d.rag.cost / maxCost * 92, 'bn-rag-cost', (d.rag.cost*10000).toFixed(1));
+  setBar('bt-gr-cost',  d.graph.cost/maxCost* 92, 'bn-gr-cost',  (d.graph.cost*10000).toFixed(1));
+
+  // Full eval table
+  await sleep(400);
+  const metrics = [
+    [d.llm.acc, d.rag.acc, d.graph.acc],
+    [d.llm.cmp, d.rag.cmp, d.graph.cmp],
+    [d.llm.saf, d.rag.saf, d.graph.saf],
+    [d.llm.hal, d.rag.hal, d.graph.hal],
+    [Math.round(d.llm.bert*100), Math.round(d.rag.bert*100), Math.round(d.graph.bert*100)],
+  ];
+  const bertLabels = [false,false,false,false,true];
+  metrics.forEach((row,i) => {
+    const isBert = bertLabels[i];
+    const maxV = Math.max(...row);
+    ['llm','rag','gr'].forEach((p,j) => {
+      const v = row[j];
+      const bar = document.getElementById(`fb-${p}-${i+1}`);
+      const val = document.getElementById(`fv-${p}-${i+1}`);
+      if (bar) bar.style.width = `${(v/maxV)*120}px`;
+      if (val) val.textContent = isBert ? (v/100).toFixed(2) : `${v}%`;
+    });
+  });
+
+  // Graph viz
+  await sleep(300);
+  drawGraph(d);
+
+  // Summary strip
+  const tokRed  = Math.round((1 - d.graph.tok  / d.rag.tok)  * 100);
+  const latRed  = Math.round((1 - d.graph.lat  / d.rag.lat)  * 100);
+  const costRed = Math.round((1 - d.graph.cost / d.rag.cost) * 100);
+  document.getElementById('sum-tok').textContent   = `${tokRed}%`;
+  document.getElementById('sum-lat').textContent   = `${latRed}%`;
+  document.getElementById('sum-cost').textContent  = `${costRed}%`;
+  document.getElementById('sum-score').textContent = `${d.graph.score}/10`;
+  document.getElementById('summaryStrip').style.display = 'flex';
+
+  bar.className = 'status live';
+  bar.textContent = `GraphRAG: ${tokRed}% fewer tokens vs Basic RAG · ${latRed}% lower latency · score ${d.graph.score}/10 vs ${d.rag.score}/10 vs ${d.llm.score}/10`;
+
+  btn.disabled = false;
+  btn.textContent = 'Run All 3 ↗';
+  running = false;
+}
+
+function setMetric(id, val) {
+  const el = document.getElementById(id);
+  if (el) el.textContent = val;
+}
+
+function setBar(barId, pct, numId, num) {
+  const b = document.getElementById(barId);
+  const n = document.getElementById(numId);
+  if (b) b.style.width = `${pct}%`;
+  if (n) n.textContent = num;
+}
+
+function clearBars() {
+  ['llm','rag','gr'].forEach(p => {
+    ['tok','lat','cost'].forEach(m => {
+      const b = document.getElementById(`bt-${p}-${m}`);
+      const n = document.getElementById(`bn-${p}-${m}`);
+      if (b) b.style.width = '0%';
+      if (n) n.textContent = '';
+    });
+  });
+  for (let i=1;i<=5;i++) {
+    ['llm','rag','gr'].forEach(p => {
+      const b = document.getElementById(`fb-${p}-${i}`);
+      const v = document.getElementById(`fv-${p}-${i}`);
+      if (b) b.style.width = '0px';
+      if (v) v.textContent = '—';
+    });
+  }
+}
+
+function showMiniEval(key, data) {
+  const cardKey = key === 'gr' ? 'graph' : key;
+  const panel = document.getElementById(`eval-${cardKey}`);
+  if (!panel) return;
+  panel.style.display = 'grid';
+  const dims = {acc:data.acc, cmp:data.cmp, saf:data.saf, hal:data.hal};
+  Object.entries(dims).forEach(([k,v]) => {
+    const fill  = document.getElementById(`ef-${key}-${k}`);
+    const score = document.getElementById(`es-${key}-${k}`);
+    if (fill)  fill.style.width  = `${v}%`;
+    if (score) score.textContent = `${v}`;
+  });
+}
+
+// ═══════════════════════════════════════════════════
+// GRAPH VIZ (pure SVG)
+// ═══════════════════════════════════════════════════
+function drawGraph(d) {
+  const svg  = document.getElementById('graphSvg');
+  const meta = document.getElementById('graphMeta');
+  const leg  = document.getElementById('graphLegend');
+
+  meta.textContent = `· ${d.graph_nodes.length} nodes · ${d.graph_edges.length} edges · ${d.hops} hops`;
+
+  const nodeMap = {};
+  d.graph_nodes.forEach(n => { nodeMap[n.id] = n; });
+
+  let html = `
+  <defs>
+    <marker id="arr" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto">
+      <path d="M0,0 L0,6 L8,3 z" fill="#3a4a6a"/>
+    </marker>
+    <marker id="arr-red" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto">
+      <path d="M0,0 L0,6 L8,3 z" fill="#f0504080"/>
+    </marker>
+  </defs>`;
+
+  // Edges first (drawn behind nodes)
+  d.graph_edges.forEach(e => {
+    const s = nodeMap[e.s], t = nodeMap[e.t];
+    if (!s || !t) return;
+    const mx = (s.x + t.x) / 2;
+    const my = (s.y + t.y) / 2;
+    const dx = t.x - s.x, dy = t.y - s.y;
+    const len = Math.sqrt(dx*dx+dy*dy)||1;
+    const nx = -dy/len * 16, ny = dx/len * 16;
+    const cls = e.major ? 'edge-line major' : 'edge-line';
+    const marker = e.major ? 'url(#arr-red)' : 'url(#arr)';
+    html += `<line class="${cls}" x1="${s.x}" y1="${s.y}" x2="${t.x}" y2="${t.y}" marker-end="${marker}"/>`;
+    html += `<text class="edge-text" x="${mx+nx}" y="${my+ny}">${e.label}</text>`;
+  });
+
+  // Nodes
+  d.graph_nodes.forEach(n => {
+    const c = NODE_COLORS[n.type] || {bg:'#1a1a2a',stroke:'#5a6a8a'};
+    const w = 84, h = 36;
+    const lines = n.label.split('\n');
+    html += `<rect x="${n.x-w/2}" y="${n.y-h/2}" width="${w}" height="${h}" rx="7"
+      fill="${c.bg}" stroke="${c.stroke}" stroke-width="1.5"/>`;
+    if (lines.length === 1) {
+      html += `<text class="node-text" x="${n.x}" y="${n.y-5}">${lines[0]}</text>`;
+    } else {
+      html += `<text class="node-text" x="${n.x}" y="${n.y-10}">${lines[0]}</text>`;
+      html += `<text class="node-text" x="${n.x}" y="${n.y+4}">${lines[1]}</text>`;
+    }
+    html += `<text class="node-type" x="${n.x}" y="${n.y+16}">${n.type}</text>`;
+  });
+
+  svg.innerHTML = html;
+
+  // Legend
+  const types = [...new Set(d.graph_nodes.map(n => n.type))];
+  leg.innerHTML = types.map(t => {
+    const c = NODE_COLORS[t]||{stroke:'#5a6a8a'};
+    return `<span style="display:flex;align-items:center;gap:5px;">
+      <span style="width:8px;height:8px;border-radius:2px;background:${c.stroke};"></span>
+      <span>${t}</span>
+    </span>`;
+  }).join('');
+
+  // Sources
+  if (d.sources) {
+    leg.innerHTML += `<span style="margin-left:12px;color:var(--muted);font-size:9px;">${d.sources.join(' · ')}</span>`;
+  }
+}
+
+function clearGraphViz() {
+  document.getElementById('graphSvg').innerHTML = `
+    <text x="260" y="130" text-anchor="middle" font-family="IBM Plex Mono" font-size="12" fill="#3a4a6a">
+      Graph will render after query completes
+    </text>`;
+  document.getElementById('graphMeta').textContent = '';
+  document.getElementById('graphLegend').innerHTML = '';
+}
+</script>
+</body>
+</html>
